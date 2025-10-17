@@ -31,10 +31,15 @@ A modern, responsive web application for discovering and managing events using t
 
 ### Favorites Management
 - **Add/Remove Favorites**: One-click favorite management with heart icon
-- **Persistent Storage**: Favorites saved in browser localStorage
+- **Persistent Storage**: Favorites saved in browser localStorage with Zustand state management
+- **Zustand State Management**: Reactive global state with automatic persistence and conflict detection
+- **Real-time Updates**: Changes to favorites instantly reflect across all components
 - **Export Functionality**: Export favorites as JSON for backup
+- **Import Support**: Import previously exported favorites
+- **Filter Options**: Filter favorites by all events, upcoming events, or events with conflicts
 - **Conflict Detection**: Automatically detect and highlight scheduling conflicts between favorited events
 - **Visual Warnings**: Clear indicators for overlapping events
+- **Favorites Counter**: Display number of favorited events in navigation bar
 
 ### Additional Features
 - **Health Check**: System health monitoring page to verify API connectivity
@@ -48,6 +53,7 @@ A modern, responsive web application for discovering and managing events using t
 - **Framework**: Next.js 15 (App Router)
 - **Language**: TypeScript 5
 - **Styling**: Tailwind CSS 4
+- **State Management**: Zustand (with persist middleware)
 - **Data Fetching**: TanStack Query (React Query) v5
 - **HTTP Client**: Axios
 - **Icons**: Lucide React
@@ -212,7 +218,9 @@ event-dashboard/
 ├── lib/                          # Utility libraries
 │   ├── api/                      # API clients
 │   │   └── ticketmaster.ts       # Ticketmaster API client
-│   ├── favorites.ts              # Favorites management
+│   ├── store/                    # Zustand state stores
+│   │   └── useFavoritesStore.ts  # Favorites state management
+│   ├── favorites.ts              # Favorites compatibility adapter
 │   ├── recurrence.ts             # Recurring events logic
 │   └── utils.ts                  # Utility functions
 ├── types/                        # TypeScript type definitions
@@ -245,25 +253,35 @@ event-dashboard/
 
 2. **TypeScript**: Used TypeScript for type safety, better developer experience, and reduced runtime errors.
 
-3. **TanStack Query**: Selected for efficient data fetching, caching, and state management. Provides automatic refetching, cache invalidation, and optimistic updates.
+3. **Zustand State Management**: Selected Zustand for favorites management due to its:
+   - Simple, hook-based API with minimal boilerplate
+   - Built-in persistence middleware for localStorage sync
+   - Automatic re-rendering only for components using changed state
+   - No Provider wrapper needed, reducing component tree complexity
+   - Easy testing with direct store access via `getState()`
 
-4. **Local Storage for Favorites**: Chose client-side storage for simplicity and no backend requirement. Trade-off: Data not synced across devices.
+4. **TanStack Query**: Selected for efficient data fetching, caching, and state management. Provides automatic refetching, cache invalidation, and optimistic updates.
 
-5. **Ticketmaster API**: Selected for comprehensive event data and reliable service. Free tier has rate limits (5,000 calls/day, 5 req/sec).
+5. **Local Storage for Favorites**: Chose client-side storage for simplicity and no backend requirement. Trade-off: Data not synced across devices.
+
+6. **Ticketmaster API**: Selected for comprehensive event data and reliable service. Free tier has rate limits (5,000 calls/day, 5 req/sec).
 
 ### Design Patterns
 
 - **Component Composition**: Small, reusable components for maintainability
-- **Custom Hooks**: Encapsulated logic for favorites and conflict detection
+- **Zustand Store**: Centralized state management for favorites with automatic persistence
+- **Custom Hooks**: Encapsulated logic using Zustand hooks for reactive state updates
 - **Error Boundaries**: Graceful error handling at component level
 - **Debouncing**: Reduced API calls for search inputs
 - **Rate Limiting**: Client-side throttling to respect API limits
+- **Adapter Pattern**: Backward-compatible adapter for legacy code using the old FavoritesManager class
 
 ### Performance Optimizations
 
 - **Image Optimization**: Next.js Image component for optimized loading
 - **Code Splitting**: Automatic code splitting with Next.js
 - **Caching**: React Query caching with 5-minute stale time
+- **Zustand State**: Efficient state updates with shallow equality checks and selective re-renders
 - **Lazy Loading**: Components loaded on demand
 - **Standalone Build**: Optimized Docker image with multi-stage builds
 
@@ -288,6 +306,48 @@ event-dashboard/
 - Regular dependency updates for security patches
 
 ## 📡 API Information
+
+### Zustand State Management
+
+The application uses Zustand for efficient client-side state management of favorites:
+
+**Store Location**: `lib/store/useFavoritesStore.ts`
+
+**Key Features**:
+- **Automatic Persistence**: State automatically synced to localStorage
+- **Reactive Updates**: All components using the store automatically re-render on changes
+- **Conflict Detection**: Built-in conflict detection runs after any favorites change
+- **Type Safety**: Full TypeScript support with typed actions and state
+- **No Boilerplate**: Simple hook-based API without providers or complex setup
+
+**Store Actions**:
+```typescript
+const {
+  favorites,        // Array of favorite events
+  conflicts,        // Array of detected conflicts
+  addFavorite,      // Add event to favorites
+  removeFavorite,   // Remove event by ID
+  toggleFavorite,   // Toggle favorite status
+  isFavorite,       // Check if event is favorited
+  clearFavorites,   // Clear all favorites
+  exportFavorites,  // Export as JSON
+  importFavorites,  // Import from JSON
+} = useFavoritesStore()
+```
+
+**Usage Example**:
+```typescript
+// In any component
+import { useFavoritesStore } from '@/lib/store/useFavoritesStore'
+
+function MyComponent() {
+  const { favorites, addFavorite, isFavorite } = useFavoritesStore()
+  const favoriteCount = favorites.length
+  // Component automatically re-renders when favorites change
+}
+```
+
+**Migration Note**: The old `FavoritesManager` class is maintained as a compatibility adapter in `lib/favorites.ts` for backward compatibility with existing tests, but all new code uses the Zustand store directly.
 
 ### Ticketmaster Discovery API v2
 
@@ -349,10 +409,16 @@ All AI-generated code was reviewed, modified, and tested to ensure quality and c
    - **Solution**: Created utility function to compare date ranges and detect overlaps
 
 3. **Challenge**: Persistent favorites without backend
-   - **Solution**: Used localStorage with JSON serialization and export functionality
+   - **Solution**: Initially used localStorage with class-based management, then migrated to Zustand for better state management with automatic persistence
 
-4. **Challenge**: Docker image size
+4. **Challenge**: State synchronization across components
+   - **Solution**: Migrated to Zustand store providing automatic reactive updates across all components without prop drilling
+
+5. **Challenge**: Docker image size
    - **Solution**: Multi-stage build reducing final image size by ~60%
+
+6. **Challenge**: Favicon 500 errors in Next.js
+   - **Solution**: Created dynamic icon generator using Next.js icon.tsx convention
 
 ### Future Enhancements
 
@@ -381,9 +447,14 @@ If more time was available, potential improvements include:
 ### Managing Favorites
 
 1. Click the heart icon on any event to add to favorites
-2. Visit the Favorites page from the navigation
-3. View all favorited events and detected conflicts
-4. Export favorites using the Export button
+2. Visit the Favorites page from the navigation (shows count badge)
+3. Use the filter dropdown to view:
+   - All Events: Complete list of favorites
+   - Upcoming Events: Only events in the future
+   - Events with Conflicts: Only events with scheduling overlaps
+4. View all favorited events and detected conflicts
+5. Export favorites using the Export button
+6. Import previously saved favorites
 
 ### Checking System Health
 
